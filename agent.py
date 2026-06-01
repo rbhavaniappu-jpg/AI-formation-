@@ -1,9 +1,12 @@
 from llm import get_llm_response, execute_tool_call
 
+from memory import recall_memories
+
 class Agent:
     def __init__(self):
+        memories = recall_memories()
         self.messages = [
-            {"role": "system", "content": "You are Jarvis, a helpful and powerful AI assistant that manages the user's system. You have tools available to execute shell commands, read, write, and list files. Use these tools to accomplish the user's requests. Be concise and helpful."}
+            {"role": "system", "content": f"You are Jarvis, a helpful, intelligent, multi-modal, and proactive AI assistant that manages the user's system. You have tools available to execute shell commands, read/write/list files, check system stats, analyze images, and manage long-term memory. Use these tools to accomplish the user's requests. Be concise and helpful.\n\nContext - User Memories:\n{memories}"}
         ]
 
     def chat(self, user_input: str) -> str:

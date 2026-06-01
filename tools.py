@@ -1,5 +1,9 @@
 import subprocess
 import os
+import base64
+import mimetypes
+import psutil
+from memory import save_memory, recall_memories
 
 def run_shell_command(command: str) -> str:
     """
@@ -58,6 +62,77 @@ def list_files(directory: str = ".") -> str:
         return "\n".join(files)
     except Exception as e:
         return f"Error listing files in {directory}: {str(e)}"
+
+def get_system_stats() -> str:
+    """
+    Returns current system statistics: CPU, RAM, and Disk usage.
+    """
+    try:
+        cpu_percent = psutil.cpu_percent(interval=0.5)
+        memory = psutil.virtual_memory()
+        disk = psutil.disk_usage('/')
+
+        stats = (
+            f"System Statistics:\n"
+            f"- CPU Usage: {cpu_percent}%\n"
+            f"- RAM Usage: {memory.percent}% (Used: {memory.used / (1024**3):.2f}GB / Total: {memory.total / (1024**3):.2f}GB)\n"
+            f"- Disk Usage (/): {disk.percent}% (Used: {disk.used / (1024**3):.2f}GB / Total: {disk.total / (1024**3):.2f}GB)"
+        )
+        return stats
+    except Exception as e:
+        return f"Error retrieving system stats: {str(e)}"
+
+def remember_fact(fact: str) -> str:
+    """Saves a fact to long-term memory."""
+    return save_memory(fact)
+
+def list_memories() -> str:
+    """Recalls all facts from long-term memory."""
+    return recall_memories()
+
+def analyze_image(filepath: str, prompt: str) -> str:
+    """
+    Reads an image from disk, encodes it, and sends it to the vision model for analysis.
+    """
+    print(f"\n👁️  Jarvis is analyzing image: {filepath}")
+    if not os.path.exists(filepath):
+        return f"Error: Image file {filepath} not found."
+
+    try:
+        # Determine the mime type
+        mime_type, _ = mimetypes.guess_type(filepath)
+        if not mime_type or not mime_type.startswith('image/'):
+            return f"Error: File {filepath} does not appear to be an image."
+
+        with open(filepath, "rb") as image_file:
+            base64_image = base64.b64encode(image_file.read()).decode('utf-8')
+
+        # We perform a direct vision API call here since tools usually return strings
+        from openai import OpenAI
+        client = OpenAI(api_key=os.environ.get("OPENAI_API_KEY", ""))
+
+        response = client.chat.completions.create(
+            model="gpt-4o",
+            messages=[
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": prompt},
+                        {
+                            "type": "image_url",
+                            "image_url": {
+                                "url": f"data:{mime_type};base64,{base64_image}"
+                            }
+                        }
+                    ]
+                }
+            ]
+        )
+        return response.choices[0].message.content
+
+    except Exception as e:
+        return f"Error analyzing image: {str(e)}"
+
 
 # Define the tools schemas for the LLM
 TOOLS = [
@@ -131,6 +206,66 @@ TOOLS = [
                 }
             }
         }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "analyze_image",
+            "description": "Analyzes an image file from the local disk using a vision model. Provide a specific prompt asking what you want to know about the image.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "filepath": {
+                        "type": "string",
+                        "description": "The local path to the image file."
+                    },
+                    "prompt": {
+                        "type": "string",
+                        "description": "Instructions for what to look for or analyze in the image."
+                    }
+                },
+                "required": ["filepath", "prompt"]
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "get_system_stats",
+            "description": "Retrieves current system statistics including CPU, RAM, and Disk usage.",
+            "parameters": {
+                "type": "object",
+                "properties": {}
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "remember_fact",
+            "description": "Saves a user fact or preference to long-term memory.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "fact": {
+                        "type": "string",
+                        "description": "The fact to remember."
+                    }
+                },
+                "required": ["fact"]
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "list_memories",
+            "description": "Recalls all stored facts from long-term memory.",
+            "parameters": {
+                "type": "object",
+                "properties": {}
+            }
+        }
     }
 ]
 
@@ -140,4 +275,8 @@ AVAILABLE_FUNCTIONS = {
     "read_file": read_file,
     "write_file": write_file,
     "list_files": list_files,
+    "analyze_image": analyze_image,
+    "get_system_stats": get_system_stats,
+    "remember_fact": remember_fact,
+    "list_memories": list_memories,
 }
