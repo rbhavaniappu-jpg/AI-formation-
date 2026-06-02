@@ -1,0 +1,9 @@
+openai>=1.0.0
+psutil>=5.9.0
+chromadb
+fastapi
+uvicorn
+duckduckgo-search
+python-multipart
+websockets
+pymupdf
