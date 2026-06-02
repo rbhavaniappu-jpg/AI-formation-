@@ -3,13 +3,18 @@ import shutil
 import uuid
 import time
 import threading
-from fastapi import FastAPI, UploadFile, File, Form
+import json
+import psutil
+from fastapi import FastAPI, UploadFile, File, Form, WebSocket, WebSocketDisconnect
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import HTMLResponse, FileResponse
 from agent import Agent
 from audio import speech_to_text, text_to_speech
 
 app = FastAPI()
+
+# WebSocket clients
+clients = set()
 
 # Serve static files
 if not os.path.exists("static"):
@@ -45,7 +50,47 @@ def cleanup_static_files():
             pass
         time.sleep(600) # Every 10 mins
 
+async def proactive_monitoring_broadcast():
+    """Background task to monitor system and broadcast alerts to web clients."""
+    import asyncio
+    while True:
+        try:
+            cpu = psutil.cpu_percent(interval=1)
+            mem = psutil.virtual_memory().percent
+            disk = psutil.disk_usage('/').percent
+
+            alert = None
+            if cpu > 90: alert = f"CRITICAL: CPU usage is at {cpu}%!"
+            elif mem > 90: alert = f"CRITICAL: RAM usage is at {mem}%!"
+            elif disk > 90: alert = f"CRITICAL: Disk space is low ({disk}%)!"
+
+            if alert and clients:
+                message = json.dumps({"type": "proactive", "content": alert})
+                for client in list(clients):
+                    try:
+                        await client.send_text(message)
+                    except:
+                        clients.remove(client)
+            await asyncio.sleep(30)
+        except Exception:
+            await asyncio.sleep(30)
+
+@app.on_event("startup")
+async def startup_event():
+    import asyncio
+    asyncio.create_task(proactive_monitoring_broadcast())
+
 threading.Thread(target=cleanup_static_files, daemon=True).start()
+
+@app.websocket("/ws")
+async def websocket_endpoint(websocket: WebSocket):
+    await websocket.accept()
+    clients.add(websocket)
+    try:
+        while True:
+            await websocket.receive_text() # Keep alive
+    except WebSocketDisconnect:
+        clients.remove(websocket)
 
 @app.get("/", response_class=HTMLResponse)
 async def read_root():

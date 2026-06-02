@@ -12,14 +12,15 @@ class Agent:
             "Capabilities:\n"
             "- Environmental Awareness: Use 'get_system_stats' and 'list_files' to understand the current state.\n"
             "- Multi-modal Perception: Use 'analyze_image' for vision and 'transcribe_audio' for hearing.\n"
-            "- Proactive Assistance: Don't just wait for commands; if you see high resource usage or potential issues, suggest actions.\n"
+            "- Web & Search: Use 'web_search' for real-time information.\n"
+            "- Proactive Assistance: If you see high resource usage or potential issues, suggest actions.\n"
             "- Long-term Memory: Use 'remember_fact' to store user preferences and 'search_memories' to recall them.\n"
-            "- Autonomous Execution: Use 'run_shell_command' to perform system tasks.\n\n"
+            "- Autonomous Execution: Use 'run_shell_command' to perform system tasks and 'launch_application' to start apps.\n\n"
             "Behavioral Loop (Observe-Think-Act-Reflect):\n"
             "1. Observe: Gather data from the environment or user input.\n"
             "2. Think: Analyze the situation, reason about the goal, and plan your steps.\n"
             "3. Act: Execute tool calls or respond to the user.\n"
-            "4. Reflect: After a tool execution, evaluate if the result brings you closer to the goal. If not, adapt your plan.\n\n"
+            "4. Reflect: After a tool execution, evaluate the result and adapt.\n\n"
             "Context - User Memories:\n"
         )
         self.messages = [
@@ -27,7 +28,6 @@ class Agent:
         ]
 
     def _prune_history(self):
-        """Keeps the conversation history within max_history limits, preserving the system prompt."""
         if len(self.messages) > self.max_history:
             self.messages = [self.messages[0]] + self.messages[-(self.max_history - 1):]
 
@@ -61,7 +61,7 @@ class Agent:
                         })
                         self._prune_history()
                 else:
-                    if hasattr(response_message, 'content'):
+                    if hasattr(response_message, 'content') and response_message.content:
                         return response_message.content
                     return str(response_message)
 
