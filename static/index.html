@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Jarvis AI Assistant</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: radial-gradient(circle, #1a1a2e 0%, #16213e 100%);
+            color: #e94560;
+            margin: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            overflow: hidden;
+        }
+        #container {
+            width: 80%;
+            max-width: 600px;
+            background: rgba(15, 52, 96, 0.8);
+            padding: 20px;
+            border-radius: 15px;
+            box-shadow: 0 0 20px rgba(233, 69, 96, 0.5);
+            display: flex;
+            flex-direction: column;
+        }
+        #chat-window {
+            height: 300px;
+            overflow-y: auto;
+            border-bottom: 2px solid #0f3460;
+            margin-bottom: 15px;
+            padding: 10px;
+            display: flex;
+            flex-direction: column;
+        }
+        .message {
+            margin: 5px 0;
+            padding: 8px 12px;
+            border-radius: 10px;
+            max-width: 80%;
+        }
+        .user {
+            background: #e94560;
+            color: #fff;
+            align-self: flex-end;
+        }
+        .jarvis {
+            background: #0f3460;
+            color: #00d2ff;
+            align-self: flex-start;
+            border: 1px solid #00d2ff;
+        }
+        #input-area {
+            display: flex;
+            gap: 10px;
+        }
+        input {
+            flex-grow: 1;
+            padding: 10px;
+            border: none;
+            border-radius: 5px;
+            background: #16213e;
+            color: #fff;
+        }
+        button {
+            padding: 10px 15px;
+            border: none;
+            border-radius: 5px;
+            background: #e94560;
+            color: #fff;
+            cursor: pointer;
+            transition: 0.3s;
+        }
+        button:hover {
+            background: #ff2e63;
+        }
+        #voice-btn {
+            background: #00d2ff;
+        }
+        #voice-btn.recording {
+            background: #ff0000;
+            animation: pulse 1s infinite;
+        }
+        @keyframes pulse {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.1); }
+            100% { transform: scale(1); }
+        }
+        #mode-toggle {
+            font-size: 0.8em;
+            margin-top: 5px;
+            color: #ccc;
+        }
+    </style>
+</head>
+<body>
+    <h1>🤖 Jarvis System</h1>
+    <div id="container">
+        <div id="chat-window"></div>
+        <div id="input-area">
+            <input type="text" id="user-input" placeholder="Say something to Jarvis...">
+            <button id="send-btn">Send</button>
+            <button id="voice-btn" title="Toggle Voice/Record">🎤</button>
+        </div>
+        <div id="mode-toggle">
+            Mode: <span id="current-mode">Browser STT</span> (Click mic to start)
+        </div>
+    </div>
+
+    <script>
+        const chatWindow = document.getElementById('chat-window');
+        const userInput = document.getElementById('user-input');
+        const sendBtn = document.getElementById('send-btn');
+        const voiceBtn = document.getElementById('voice-btn');
+        const modeSpan = document.getElementById('current-mode');
+
+        let mediaRecorder;
+        let audioChunks = [];
+
+        function addMessage(text, sender) {
+            const msgDiv = document.createElement('div');
+            msgDiv.classList.add('message', sender);
+            msgDiv.textContent = text;
+            chatWindow.appendChild(msgDiv);
+            chatWindow.scrollTop = chatWindow.scrollHeight;
+        }
+
+        async function sendMessage(text) {
+            if (!text) return;
+            addMessage(text, 'user');
+            userInput.value = '';
+
+            const formData = new FormData();
+            formData.append('message', text);
+
+            const response = await fetch('/chat', {
+                method: 'POST',
+                body: formData
+            });
+            const data = await response.json();
+            addMessage(data.response, 'jarvis');
+            speak(data.response);
+        }
+
+        async function speak(text) {
+            const response = await fetch(`/tts?text=${encodeURIComponent(text)}`);
+            const data = await response.json();
+            if (data.url) {
+                const audio = new Audio(data.url);
+                audio.play();
+            }
+        }
+
+        sendBtn.onclick = () => sendMessage(userInput.value.trim());
+        userInput.onkeypress = (e) => { if (e.key === 'Enter') sendMessage(userInput.value.trim()); };
+
+        // Integrated STT (Whisper via Backend)
+        async function startRecording() {
+            const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            mediaRecorder = new MediaRecorder(stream);
+            mediaRecorder.ondataavailable = (event) => {
+                audioChunks.push(event.data);
+            };
+            mediaRecorder.onstop = async () => {
+                const audioBlob = new Blob(audioChunks, { type: 'audio/mpeg' });
+                const formData = new FormData();
+                formData.append('audio', audioBlob, 'voice.mp3');
+
+                modeSpan.textContent = "Transcribing with Whisper...";
+                const response = await fetch('/audio-chat', {
+                    method: 'POST',
+                    body: formData
+                });
+                const data = await response.json();
+                if (data.transcript) {
+                    addMessage(data.transcript, 'user');
+                    addMessage(data.response, 'jarvis');
+                    speak(data.response);
+                } else if (data.error) {
+                    addMessage("Error: " + data.error, 'jarvis');
+                }
+                modeSpan.textContent = "Whisper STT Idle";
+                audioChunks = [];
+            };
+            mediaRecorder.start();
+            voiceBtn.classList.add('recording');
+            modeSpan.textContent = "Recording...";
+        }
+
+        function stopRecording() {
+            mediaRecorder.stop();
+            voiceBtn.classList.remove('recording');
+        }
+
+        let isRecording = false;
+        voiceBtn.onclick = () => {
+            if (!isRecording) {
+                startRecording();
+                isRecording = true;
+            } else {
+                stopRecording();
+                isRecording = false;
+            }
+        };
+    </script>
+</body>
+</html>
